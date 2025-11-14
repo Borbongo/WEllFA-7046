@@ -1,512 +1,292 @@
-import { authClient } from "@/lib/auth";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { useEffect, useMemo, useState } from "react";
+import { Card } from "@/components/ui/card";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Users,
-  Ban,
-  Search,
-  MoreVertical,
-  UserCog,
-  ShieldCheck,
-  ShieldOff,
-  Trash2,
-  ChevronLeft,
-  ChevronRight,
-  Loader2
-} from "lucide-react";
 import { apiClient } from "@/lib/api-client";
+import { authClient } from "@/lib/auth";
+import {
+  ArrowLeftRight,
+  FileText,
+  Smartphone,
+  CreditCard,
+  DollarSign,
+  TrendingUp,
+  Search,
+  Bell,
+  Settings,
+  LogOut,
+} from "lucide-react";
 
-interface User {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  banned: boolean;
-  banReason?: string;
-  banExpires?: string;
-  createdAt: string;
-}
+export default function DashboardPage() {
+  const navigate = useNavigate();
+  const [user, setUser] = useState<any>(null);
 
-export default function Dashboard() {
-  const [users, setUsers] = useState<User[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [searchQuery, setSearchQuery] = useState("");
-  const pageSize = 10;
+  useEffect(() => {
+    const checkAuth = async () => {
+      const session = await authClient.getSession();
+      if (!session) {
+        navigate("/");
+      } else {
+        setUser(session.user);
+      }
+    };
+    checkAuth();
+  }, [navigate]);
 
-  // Usage dialog state
-  const [usageUser, setUsageUser] = useState<User | null>(null);
-  const openUsage = (user: User) => {
-    setUsageUser(user);
-  };
-
-  const usageQuery = useQuery({
-    queryKey: ["admin-usage", usageUser?.id],
-    enabled: !!usageUser?.id,
+  const { data: accountsData } = useQuery({
+    queryKey: ["accounts"],
     queryFn: async () => {
-      if (!usageUser) return null;
-      const res = await apiClient.admin.usage[":userId"].$get({ param: { userId: usageUser.id } });
-      const json = await res.json();
-      if (!res.ok) throw new Error("Failed to load usage");
-      return json as { usage: { messages: number; apiCalls: number }; limits?: { messages?: number; apiCalls?: number } };
+      const response = await apiClient.api.banking.accounts.$get();
+      return response.json();
     },
   });
 
-  // Edit user dialog state
-  const [editingUser, setEditingUser] = useState<User | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editRole, setEditRole] = useState("");
+  const { data: transactionsData } = useQuery({
+    queryKey: ["transactions"],
+    queryFn: async () => {
+      const response = await apiClient.api.banking.transactions.$get();
+      return response.json();
+    },
+  });
 
-  // Ban user dialog state
-  const [banningUser, setBanningUser] = useState<User | null>(null);
-  const [banReason, setBanReason] = useState("");
-  const [banDays, setBanDays] = useState("7");
-
-  const fetchUsers = async () => {
-    setLoading(true);
-    try {
-      const offset = (page - 1) * pageSize;
-      const response = await authClient.admin.listUsers({
-        query: { limit: pageSize, offset },
-      });
-      
-      if (response.data) {
-        setUsers(response.data.users as User[]);
-        setTotal(response.data.total);
-      }
-    } catch (error) {
-      console.error("Failed to fetch users:", error);
-    } finally {
-      setLoading(false);
-    }
+  const handleSignOut = async () => {
+    await authClient.signOut();
+    navigate("/");
   };
 
-  useEffect(() => {
-    fetchUsers();
-  }, [page]);
+  const accounts = accountsData?.accounts || [];
+  const transactions = transactionsData?.transactions || [];
 
-  const handleSetRole = async (userId: string, newRole: "user" | "admin") => {
-    try {
-      await authClient.admin.setRole({ userId, role: newRole });
-      fetchUsers();
-    } catch (error) {
-      console.error("Failed to set role:", error);
-    }
-  };
-
-  const handleUpdateUser = async () => {
-    if (!editingUser) return;
-    try {
-      await authClient.admin.updateUser({
-        userId: editingUser.id,
-        data: { name: editName, role: editRole },
-      });
-      setEditingUser(null);
-      fetchUsers();
-    } catch (error) {
-      console.error("Failed to update user:", error);
-    }
-  };
-
-  const handleBanUser = async () => {
-    if (!banningUser) return;
-    try {
-      const banExpiresIn = parseInt(banDays) * 24 * 60 * 60; // Convert days to seconds
-      await authClient.admin.banUser({
-        userId: banningUser.id,
-        banReason: banReason || "No reason provided",
-        banExpiresIn,
-      });
-      setBanningUser(null);
-      setBanReason("");
-      setBanDays("7");
-      fetchUsers();
-    } catch (error) {
-      console.error("Failed to ban user:", error);
-    }
-  };
-
-  const handleUnbanUser = async (userId: string) => {
-    try {
-      await authClient.admin.unbanUser({ userId });
-      fetchUsers();
-    } catch (error) {
-      console.error("Failed to unban user:", error);
-    }
-  };
-
-  const handleRemoveUser = async (userId: string) => {
-    try {
-      await authClient.admin.removeUser({ userId });
-      fetchUsers();
-    } catch (error) {
-      console.error("Failed to remove user:", error);
-    }
-  };
-
-  const totalPages = Math.ceil(total / pageSize);
-  const filteredUsers = useMemo(
-    () =>
-      users.filter((user) => {
-        const q = searchQuery.trim().toLowerCase();
-        if (!q) return true;
-        return (
-          user.name.toLowerCase().includes(q) ||
-          user.email.toLowerCase().includes(q)
-        );
-      }),
-    [users, searchQuery]
-  );
+  const totalBalance = accounts.reduce((sum, acc) => sum + (acc.balance || 0), 0);
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
-      <main className="flex-1 px-4 py-10">
-        <div className="mx-auto w-full max-w-5xl space-y-8">
-          <div className="flex items-end justify-between gap-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl md:text-3xl font-semibold tracking-tight">Dashboard</h1>
-              <p className="text-sm text-muted-foreground">A clear view of your users.</p>
+    <div className="min-h-screen bg-gray-50">
+      <header className="sticky top-0 z-50 bg-[#D71E28] text-white shadow-md">
+        <div className="mx-auto max-w-7xl px-4">
+          <div className="flex h-14 items-center justify-between">
+            <div className="flex items-center gap-8">
+              <Link to="/" className="flex items-center gap-2">
+                <img src="/assets/logo.png" alt="Wells Fargo" className="h-8" />
+              </Link>
+              <nav className="hidden md:flex items-center gap-6 text-sm">
+                <Link to="/dashboard" className="hover:opacity-80 font-semibold">Accounts</Link>
+                <Link to="/transfers" className="hover:opacity-80">Transfer & Pay</Link>
+                <Link to="#" className="hover:opacity-80">Investing</Link>
+                <Link to="#" className="hover:opacity-80">Services</Link>
+              </nav>
             </div>
-            <div className="relative w-full max-w-xs">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search name or email"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9"
-              />
+            <div className="flex items-center gap-4">
+              <Button variant="ghost" size="sm" className="text-white hover:bg-[#A51E23]">
+                <Search className="h-4 w-4" />
+              </Button>
+              <Button variant="ghost" size="sm" className="text-white hover:bg-[#A51E23]">
+                <Bell className="h-4 w-4" />
+              </Button>
+              <Button variant="ghost" size="sm" className="text-white hover:bg-[#A51E23]" onClick={handleSignOut}>
+                <LogOut className="h-4 w-4" />
+              </Button>
             </div>
           </div>
+        </div>
+      </header>
 
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-xs font-medium text-muted-foreground">Total Users</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4 text-muted-foreground" />
-                  <div className="text-2xl font-semibold tabular-nums">{total}</div>
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-xs font-medium text-muted-foreground">Admins</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-semibold tabular-nums">{users.filter((u) => u.role === "admin").length}</div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-xs font-medium text-muted-foreground">Banned</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-semibold tabular-nums">{users.filter((u) => u.banned).length}</div>
-              </CardContent>
-            </Card>
-          </div>
+      <div className="mx-auto max-w-7xl px-4 py-8">
+        <div className="mb-8">
+          <h1 className="text-3xl font-bold mb-2">Good afternoon{user?.name && `, ${user.name}`}</h1>
+          <p className="text-muted-foreground">Here's your financial overview</p>
+        </div>
 
-          <Card>
-            <CardHeader className="pb-0">
-              <CardTitle className="text-lg">Users</CardTitle>
-              <CardDescription>Manage roles and access with ease.</CardDescription>
-            </CardHeader>
-            <CardContent className="pt-4">
-              {loading ? (
-                <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-                  <Loader2 className="h-6 w-6 animate-spin mb-3" />
-                  <p className="text-sm">Loading users…</p>
-                </div>
-              ) : (
-                <>
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Name</TableHead>
-                        <TableHead>Email</TableHead>
-                        <TableHead>Role</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Joined</TableHead>
-                        <TableHead>Usage</TableHead>
-                        <TableHead className="text-right">Actions</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {filteredUsers.map((user) => (
-                        <TableRow key={user.id}>
-                          <TableCell className="font-medium">{user.name}</TableCell>
-                          <TableCell className="text-muted-foreground">{user.email}</TableCell>
-                          <TableCell>
-                            <Badge variant={user.role === "admin" ? "default" : "secondary"} className="capitalize">
-                              {user.role}
-                            </Badge>
-                          </TableCell>
-                          <TableCell>
-                            {user.banned ? (
-                              <div className="inline-flex items-center gap-2 text-destructive">
-                                <span className="h-2 w-2 rounded-full bg-destructive" />
-                                Banned
-                              </div>
-                            ) : (
-                              <div className="inline-flex items-center gap-2 text-green-600">
-                                <span className="h-2 w-2 rounded-full bg-green-600" />
-                                Active
-                              </div>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-muted-foreground">
-                            {new Date(user.createdAt).toLocaleDateString()}
-                          </TableCell>
-                          <TableCell>
-                            <Button variant="outline" size="sm" onClick={() => openUsage(user)}>
-                              View
-                            </Button>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-                                  <MoreVertical className="h-4 w-4" />
-                                  <span className="sr-only">Open menu</span>
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                  onClick={() => {
-                                    setEditingUser(user);
-                                    setEditName(user.name);
-                                    setEditRole(user.role);
-                                  }}
-                                >
-                                  <UserCog className="mr-2 h-4 w-4" /> Edit
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    handleSetRole(
-                                      user.id,
-                                      user.role === "admin" ? "user" : "admin"
-                                    )
-                                  }
-                                >
-                                  {user.role === "admin" ? (
-                                    <>
-                                      <ShieldOff className="mr-2 h-4 w-4" /> Remove admin
-                                    </>
-                                  ) : (
-                                    <>
-                                      <ShieldCheck className="mr-2 h-4 w-4" /> Make admin
-                                    </>
-                                  )}
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                {user.banned ? (
-                                  <DropdownMenuItem onClick={() => handleUnbanUser(user.id)}>
-                                    <ShieldOff className="mr-2 h-4 w-4" /> Unban
-                                  </DropdownMenuItem>
-                                ) : (
-                                  <DropdownMenuItem onClick={() => setBanningUser(user)}>
-                                    <Ban className="mr-2 h-4 w-4" /> Ban
-                                  </DropdownMenuItem>
-                                )}
-                                <DropdownMenuSeparator />
-                                <AlertDialog>
-                                  <AlertDialogTrigger asChild>
-                                    <DropdownMenuItem className="text-destructive" onSelect={(e) => e.preventDefault()}>
-                                      <Trash2 className="mr-2 h-4 w-4" /> Delete
-                                    </DropdownMenuItem>
-                                  </AlertDialogTrigger>
-                                  <AlertDialogContent>
-                                    <AlertDialogHeader>
-                                      <AlertDialogTitle>Delete user</AlertDialogTitle>
-                                      <AlertDialogDescription>
-                                        This action cannot be undone. This will permanently delete {user.name}.
-                                      </AlertDialogDescription>
-                                    </AlertDialogHeader>
-                                    <AlertDialogFooter>
-                                      <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                      <AlertDialogAction
-                                        onClick={() => handleRemoveUser(user.id)}
-                                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                      >
-                                        Delete
-                                      </AlertDialogAction>
-                                    </AlertDialogFooter>
-                                  </AlertDialogContent>
-                                </AlertDialog>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+        <div className="grid gap-6 mb-8 md:grid-cols-2 lg:grid-cols-4">
+          <Card className="p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-green-100">
+                <DollarSign className="h-6 w-6 text-green-600" />
+              </div>
+            </div>
+            <h3 className="text-sm text-muted-foreground mb-1">Total Balance</h3>
+            <p className="text-2xl font-bold">${totalBalance.toFixed(2)}</p>
+          </Card>
 
-                  <div className="flex items-center justify-between mt-6 pt-4 border-t">
-                    <div className="text-sm text-muted-foreground">
-                      Showing <span className="font-medium text-foreground">{(page - 1) * pageSize + 1}</span> to {" "}
-                      <span className="font-medium text-foreground">{Math.min(page * pageSize, total)}</span> of {" "}
-                      <span className="font-medium text-foreground">{total}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setPage(page - 1)}
-                        disabled={page === 1}
-                        className="gap-1"
-                      >
-                        <ChevronLeft className="h-4 w-4" /> Prev
-                      </Button>
-                      <span className="text-sm text-muted-foreground">Page {page} of {totalPages || 1}</span>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setPage(page + 1)}
-                        disabled={page >= totalPages}
-                        className="gap-1"
-                      >
-                        Next <ChevronRight className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                </>
-              )}
-            </CardContent>
+          <Card className="p-6 hover:shadow-lg transition-shadow cursor-pointer" onClick={() => navigate("/transfers")}>
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-100">
+                <ArrowLeftRight className="h-6 w-6 text-blue-600" />
+              </div>
+            </div>
+            <h3 className="text-sm text-muted-foreground mb-1">Transfer Money</h3>
+            <p className="text-sm">Move money between accounts</p>
+          </Card>
+
+          <Card className="p-6 hover:shadow-lg transition-shadow cursor-pointer" onClick={() => navigate("/bill-pay")}>
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-yellow-100">
+                <FileText className="h-6 w-6 text-yellow-600" />
+              </div>
+            </div>
+            <h3 className="text-sm text-muted-foreground mb-1">Pay Bills</h3>
+            <p className="text-sm">Manage your bill payments</p>
+          </Card>
+
+          <Card className="p-6 hover:shadow-lg transition-shadow cursor-pointer">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-purple-100">
+                <Smartphone className="h-6 w-6 text-purple-600" />
+              </div>
+            </div>
+            <h3 className="text-sm text-muted-foreground mb-1">Mobile Deposit</h3>
+            <p className="text-sm">Deposit checks instantly</p>
           </Card>
         </div>
-      </main>
 
-      {/* Edit User Dialog */}
-      <Dialog open={!!editingUser} onOpenChange={() => setEditingUser(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Edit User</DialogTitle>
-            <DialogDescription>Update user information and role</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
+        <div className="grid gap-8 lg:grid-cols-3">
+          <div className="lg:col-span-2 space-y-6">
             <div>
-              <Label htmlFor="edit-name">Name</Label>
-              <Input
-                id="edit-name"
-                value={editName}
-                onChange={(e) => setEditName(e.target.value)}
-              />
-            </div>
-            <div>
-              <Label htmlFor="edit-role">Role</Label>
-              <Input
-                id="edit-role"
-                value={editRole}
-                onChange={(e) => setEditRole(e.target.value)}
-                placeholder="user, admin, etc."
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditingUser(null)}>
-              Cancel
-            </Button>
-            <Button onClick={handleUpdateUser}>Save Changes</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Usage Dialog */}
-      <Dialog open={!!usageUser} onOpenChange={() => setUsageUser(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>User Usage</DialogTitle>
-            <DialogDescription>
-              {usageUser ? `${usageUser.name || usageUser.email}` : ''}
-            </DialogDescription>
-          </DialogHeader>
-          {usageQuery.isLoading ? (
-            <div className="flex items-center justify-center p-6">
-              <Loader2 className="h-5 w-5 animate-spin" />
-            </div>
-          ) : usageQuery.isError ? (
-            <div className="text-sm text-destructive">{(usageQuery.error as Error)?.message || 'Unable to load usage'}</div>
-          ) : usageQuery.data ? (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="text-sm">Messages</div>
-                <div className="text-sm font-medium">
-                  {usageQuery.data.usage.messages.toLocaleString()}
-                  {usageQuery.data.limits?.messages ? (
-                    <span className="text-muted-foreground"> / {usageQuery.data.limits.messages.toLocaleString()}</span>
-                  ) : null}
-                </div>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-2xl font-bold">Your Accounts</h2>
+                <Link to="/accounts" className="text-sm text-[#D71E28] hover:underline">
+                  View all
+                </Link>
               </div>
-              <div className="flex items-center justify-between">
-                <div className="text-sm">API Calls</div>
-                <div className="text-sm font-medium">
-                  {usageQuery.data.usage.apiCalls.toLocaleString()}
-                  {usageQuery.data.limits?.apiCalls ? (
-                    <span className="text-muted-foreground"> / {usageQuery.data.limits.apiCalls.toLocaleString()}</span>
-                  ) : null}
-                </div>
+              <div className="space-y-4">
+                {accounts.length === 0 ? (
+                  <Card className="p-8 text-center">
+                    <CreditCard className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+                    <h3 className="text-lg font-semibold mb-2">No accounts yet</h3>
+                    <p className="text-sm text-muted-foreground mb-4">
+                      Get started by creating your first account
+                    </p>
+                    <Button onClick={() => navigate("/accounts")} className="bg-[#D71E28] hover:bg-[#A51E23]">
+                      Create Account
+                    </Button>
+                  </Card>
+                ) : (
+                  accounts.map((account) => (
+                    <Card key={account.id} className="p-6 hover:shadow-lg transition-shadow">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="flex items-center gap-2 mb-2">
+                            <CreditCard className="h-5 w-5 text-muted-foreground" />
+                            <h3 className="font-semibold">{account.accountName}</h3>
+                          </div>
+                          <p className="text-sm text-muted-foreground mb-2">
+                            {account.accountType.replace('_', ' ').toUpperCase()} ...{account.accountNumber.slice(-4)}
+                          </p>
+                          <p className="text-2xl font-bold">${account.balance.toFixed(2)}</p>
+                          <p className="text-sm text-muted-foreground">
+                            Available: ${account.availableBalance.toFixed(2)}
+                          </p>
+                        </div>
+                        <Button variant="outline" size="sm" onClick={() => navigate("/accounts")}>
+                          Details
+                        </Button>
+                      </div>
+                    </Card>
+                  ))
+                )}
               </div>
             </div>
-          ) : (
-            <div className="text-sm text-muted-foreground">No usage data</div>
-          )}
-        </DialogContent>
-      </Dialog>
 
-      {/* Ban User Dialog */}
-      <Dialog open={!!banningUser} onOpenChange={() => setBanningUser(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Ban User</DialogTitle>
-            <DialogDescription>
-              Temporarily ban {banningUser?.name} from accessing the application
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
             <div>
-              <Label htmlFor="ban-reason">Reason</Label>
-              <Input
-                id="ban-reason"
-                value={banReason}
-                onChange={(e) => setBanReason(e.target.value)}
-                placeholder="Spamming, inappropriate behavior, etc."
-              />
-            </div>
-            <div>
-              <Label htmlFor="ban-days">Ban Duration (days)</Label>
-              <Input
-                id="ban-days"
-                type="number"
-                value={banDays}
-                onChange={(e) => setBanDays(e.target.value)}
-                min="1"
-              />
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-2xl font-bold">Recent Transactions</h2>
+              </div>
+              <Card className="overflow-hidden">
+                {transactions.length === 0 ? (
+                  <div className="p-8 text-center">
+                    <TrendingUp className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+                    <h3 className="text-lg font-semibold mb-2">No transactions yet</h3>
+                    <p className="text-sm text-muted-foreground">
+                      Your transaction history will appear here
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y">
+                    {transactions.slice(0, 10).map((transaction) => (
+                      <div key={transaction.id} className="p-4 hover:bg-gray-50">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <p className="font-semibold">{transaction.description}</p>
+                            <p className="text-sm text-muted-foreground">
+                              {new Date(transaction.postedDate).toLocaleDateString()} • {transaction.category || 'General'}
+                            </p>
+                          </div>
+                          <div className={`text-right ${transaction.amount >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                            <p className="font-semibold">
+                              {transaction.amount >= 0 ? '+' : ''}${Math.abs(transaction.amount).toFixed(2)}
+                            </p>
+                            <p className="text-xs text-muted-foreground capitalize">{transaction.status}</p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setBanningUser(null)}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={handleBanUser}>
-              Ban User
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+
+          <div className="space-y-6">
+            <Card className="p-6">
+              <h3 className="font-semibold mb-4">Quick Actions</h3>
+              <div className="space-y-3">
+                <Button
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => navigate("/transfers")}
+                >
+                  <ArrowLeftRight className="mr-2 h-4 w-4" />
+                  Transfer Money
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => navigate("/bill-pay")}
+                >
+                  <FileText className="mr-2 h-4 w-4" />
+                  Pay Bills
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => navigate("/accounts")}
+                >
+                  <CreditCard className="mr-2 h-4 w-4" />
+                  Manage Accounts
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => navigate("/settings")}
+                >
+                  <Settings className="mr-2 h-4 w-4" />
+                  Settings
+                </Button>
+              </div>
+            </Card>
+
+            <Card className="p-6 bg-gradient-to-br from-[#D71E28] to-[#A51E23] text-white">
+              <h3 className="font-semibold mb-2">Wells Fargo Mobile</h3>
+              <p className="text-sm mb-4 text-white/90">
+                Bank on the go with our mobile app. Deposit checks, pay bills, and more.
+              </p>
+              <Button variant="outline" className="w-full bg-white text-[#D71E28] hover:bg-gray-100">
+                Download App
+              </Button>
+            </Card>
+
+            <Card className="p-6">
+              <h3 className="font-semibold mb-2">Security Center</h3>
+              <p className="text-sm text-muted-foreground mb-4">
+                Keep your accounts safe with our security features
+              </p>
+              <Link to="#" className="text-sm text-[#D71E28] hover:underline">
+                Learn more →
+              </Link>
+            </Card>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
